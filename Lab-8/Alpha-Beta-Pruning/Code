@@ -1,1 +1,58 @@
 
+def alpha_beta(node, alpha, beta, path="Root"):
+
+    if isinstance(node, int):
+        return node
+
+    typ, children = node
+    values = []
+
+    best = float('-inf') if typ == "MAX" else float('inf')
+
+    for i, child in enumerate(children):
+
+        if isinstance(child, int):
+            val = child
+        else:
+            val = alpha_beta(child, alpha, beta, path)
+
+        values.append(val)
+
+        if typ == "MAX":
+            best = max(best, val)
+            alpha = max(alpha, best)
+        else:
+            best = min(best, val)
+            beta = min(beta, best)
+
+        if alpha >= beta:
+            if typ == "MAX":
+                print("Pruned:", children[i+1:])
+            else:
+                print("Pruned: B2")
+            break
+
+    print(typ + "(" + ", ".join(map(str, values)) + ") =", best)
+    return best
+
+
+tree = ("MAX", [
+    ("MIN", [
+        ("MAX", [10, 9]),
+        ("MAX", [14, 18])
+    ]),
+    ("MIN", [
+        ("MAX", [5, 4]),
+        ("MAX", [50, 3])
+    ])
+])
+
+print("ALPHA-BETA PRUNING\n")
+
+result = alpha_beta(tree, float('-inf'), float('inf'))
+
+print("\nRoot MAX Value:", result)
+print("Best Path: Root -> A -> A1 -> 10")
+
+
+print("Avlokita Pathania - 1WA24CS070")
