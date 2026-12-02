@@ -1,0 +1,282 @@
+
+# FIRST ORDER LOGIC - RESOLUTION
+
+from itertools import count
+
+fresh_count = count()
+
+# Literal format: (positive, predicate, arguments)
+
+def is_var(x):
+    return x.startswith("?")
+
+def show_clause(c):
+    if not c:
+        return "□"
+
+    result = []
+    for sign, pred, args in c:
+        name = pred + "(" + ",".join(args) + ")"
+        result.append(name if sign else "¬" + name)
+
+    return " ∨ ".join(result)
+
+
+# Standardize variables apart
+def freshen(clause):
+    n = next(fresh_count)
+    mapping = {}
+
+    result = []
+    for sign, pred, args in clause:
+        new_args = []
+
+        for x in args:
+            if is_var(x):
+                if x not in mapping:
+                    mapping[x] = x + "_" + str(n)
+                new_args.append(mapping[x])
+            else:
+                new_args.append(x)
+
+        result.append((sign, pred, tuple(new_args)))
+
+    return tuple(result)
+
+
+# Unification
+def deref(x, sub):
+    while is_var(x) and x in sub:
+        x = sub[x]
+    return x
+
+
+def unify(a, b, sub):
+    a = deref(a, sub)
+    b = deref(b, sub)
+
+    if a == b:
+        return True
+
+    if is_var(a):
+        sub[a] = b
+        return True
+
+    if is_var(b):
+        sub[b] = a
+        return True
+
+    return False
+
+
+def apply_sub(clause, sub):
+    result = []
+
+    for sign, pred, args in clause:
+        new_args = tuple(deref(x, sub) for x in args)
+        result.append((sign, pred, new_args))
+
+    return tuple(result)
+
+
+# Standardize variables in a clause
+def canonicalize(clause):
+    mapping = {}
+    result = []
+
+    for sign, pred, args in clause:
+        new_args = []
+
+        for x in args:
+            if is_var(x):
+                if x not in mapping:
+                    mapping[x] = "?v" + str(len(mapping))
+                new_args.append(mapping[x])
+            else:
+                new_args.append(x)
+
+        result.append((sign, pred, tuple(new_args)))
+
+    return tuple(sorted(result))
+
+
+# Resolution rule
+def resolve(c1, c2):
+    c1 = freshen(c1)
+    c2 = freshen(c2)
+
+    results = []
+
+    for i, l1 in enumerate(c1):
+        for j, l2 in enumerate(c2):
+
+            if l1[0] == l2[0] or l1[1] != l2[1]:
+                continue
+
+            if len(l1[2]) != len(l2[2]):
+                continue
+
+            sub = {}
+            valid = True
+
+            for a, b in zip(l1[2], l2[2]):
+                if not unify(a, b, sub):
+                    valid = False
+                    break
+
+            if not valid:
+                continue
+
+            remaining = [
+                x for k, x in enumerate(c1) if k != i
+            ] + [
+                x for k, x in enumerate(c2) if k != j
+            ]
+
+            result = canonicalize(
+                apply_sub(remaining, sub)
+            )
+
+            # Remove tautological clauses
+            if any(
+                (not s, p, a) in result
+                for s, p, a in result
+            ):
+                continue
+
+            results.append((
+                result,
+                l1[1],
+                dict(sub)
+            ))
+
+    return results
+
+
+# Knowledge Base in CNF
+
+KB = [
+    # John likes all food
+    ((False, "Food", ("?x",)),
+     (True, "Likes", ("John", "?x"))),
+
+    # Apple is food
+    ((True, "Food", ("apple",)),),
+
+    # Vegetables are food
+    ((True, "Food", ("vegetables",)),),
+
+    # Eats(x,y) AND NOT Killed(x) -> Food(y)
+    ((False, "Eats", ("?x", "?y")),
+     (True, "Killed", ("?x",)),
+     (True, "Food", ("?y",))),
+
+    # Anil eats peanuts
+    ((True, "Eats", ("Anil", "peanuts")),),
+
+    # Anil is alive
+    ((True, "Alive", ("Anil",)),),
+
+    # Harry eats everything Anil eats
+    ((False, "Eats", ("Anil", "?x")),
+     (True, "Eats", ("Harry", "?x"))),
+
+    # Alive(x) -> NOT Killed(x)
+    ((False, "Alive", ("?x",)),
+     (False, "Killed", ("?x",))),
+
+    # NOT Killed(x) -> Alive(x)
+    ((True, "Killed", ("?x",)),
+     (True, "Alive", ("?x",)))
+]
+
+
+# Negation of query: NOT Likes(John, peanuts)
+query = ((False, "Likes", ("John", "peanuts")),)
+
+# Store clauses and their proof information
+nodes = {}
+clause_ids = {}
+next_id = 1
+
+def add_clause(clause, parents=None):
+    global next_id
+
+    clause = canonicalize(clause)
+
+    if clause in clause_ids:
+        return None
+
+    cid = "C" + str(next_id)
+    next_id += 1
+
+    nodes[cid] = {
+        "clause": clause,
+        "parents": parents
+    }
+
+    clause_ids[clause] = cid
+    return cid
+
+
+
+# Initialize KB
+print("INITIAL KNOWLEDGE BASE")
+
+for c in KB:
+    cid = add_clause(c)
+    print(cid, ":", show_clause(nodes[cid]["clause"]))
+
+# Add negated query
+start = add_clause(query)
+print("\nNEGATED QUERY:")
+print(start, ":", show_clause(nodes[start]["clause"]))
+
+
+# Resolution process
+support = [start]
+proved = False
+
+while support and len(nodes) < 1000:
+    current = support.pop(0)
+
+    for other in list(nodes.keys()):
+        if current == other:
+            continue
+
+        results = resolve(
+            nodes[current]["clause"],
+            nodes[other]["clause"]
+        )
+
+        for result, pivot, sub in results:
+            if result in clause_ids:
+                continue
+
+            cid = add_clause(
+                result,
+                (current, other, pivot, str(sub))
+            )
+
+            print("Resolving:", pivot)
+            print("Derived:", show_clause(result))
+
+            if not result:
+                proved = True
+                break
+
+            support.append(cid)
+
+        if proved:
+            break
+
+    if proved:
+        break
+
+print("\nFINAL RESULT:")
+print("Query is PROVED!" if proved
+      else "Query cannot be proved.")
+
+
+
+print("Avlokita Pathania - 1WA24CS070")
